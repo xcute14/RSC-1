@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">KCLINK RSC-1</string>
+    <string name="accessibility_service_desc">ตรวจจับปุ่มกด PTT (เช่น ปุ่มลดเสียง หรือปุ่มฮาร์ดแวร์วิทยุ) เพื่อส่งสัญญาณวิทยุสื่อสารขณะดับหน้าจอแสดงผล</string>
+</resources>

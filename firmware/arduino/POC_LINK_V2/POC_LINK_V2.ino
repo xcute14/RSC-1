@@ -294,8 +294,9 @@ static uint16_t voxThreshold  = 120;  // ค่าความดังขั้
 static uint16_t voxHangTimeMs = 600;  // ระยะเวลาหน่วงท้ายคีย์ (ms) - 600ms กำจัดเสียงขาดช่วงระหว่างคำ
 #define VOX_ATTACK_TIME_MS    20      // ระยะเวลาเสียงดังต่อเนื่องก่อนเริ่มดึงคีย์รับ (ms)
 
-// Jitter RingBuffer สำหรับ PCM5102A I2S DAC
+// Jitter RingBuffer สำหรับ PCM5102A I2S DAC (Single-Consumer: AudioDacTxTask เท่านั้น)
 static RingbufHandle_t dacRingBuf = NULL;
+static volatile int32_t dacQueuedPackets = 0;
 
 // 1.4 Audio 3-Band Slider Equalizer Settings (dB: -10 to +10)
 // RX EQ (วิทยุสื่อสาร -> ลำโพงแอป)
@@ -935,14 +936,7 @@ bool releaseTransmit(const String& user) {
     setHardwarePtt(false);
     // ตัดสัญญาณ VOX ชั่วคราว 50ms หลังปล่อยคีย์ พอแค่กันเสียงคลิกรีเลย์ตัด โดยไม่ตัดคำแรกของคู่สนทนา
     blankVoxForMs(50);
-    // เคลียร์แพ็กเก็ตเสียงตกค้างใน dacRingBuf ทันทีที่ปล่อยคีย์ เพื่อไม่ให้เกิดดีเลย์สะสมข้ามรอบ
-    if (dacRingBuf) {
-      size_t flushSize = 0;
-      void *flushItem = NULL;
-      while ((flushItem = xRingbufferReceive(dacRingBuf, &flushSize, 0)) != NULL) {
-        vRingbufferReturnItem(dacRingBuf, flushItem);
-      }
-    }
+    // AudioDacTxTask (Core 1) จะล้าง dacRingBuf เองทันทีเมื่อ currentState != STATE_APP_TX (Single-Consumer Safe)
     released = true;
     Serial.printf("[FLOOR] Transmit Released by: %s\n", user.c_str());
   }
@@ -1302,6 +1296,7 @@ void AudioDacTxTask(void *pvParameters) {
   static float txGateGain = 0.0f;
   static unsigned long lastTxVoiceMs = 0;
   static bool txPrebuffering = true;
+  static int underrunCount = 0;
   const float alphaL = 0.1284f; // ~350Hz @ 16kHz
   const float alphaH = 0.6920f; // ~3000Hz @ 16kHz
 
@@ -1315,34 +1310,62 @@ void AudioDacTxTask(void *pvParameters) {
       txLp2 = 0.0f;
       txGateGain = 0.0f;
       txPrebuffering = true;
-      uint8_t *drop = (uint8_t *)xRingbufferReceive(dacRingBuf, &itemSize, pdMS_TO_TICKS(16));
-      if (drop != NULL) {
+      underrunCount = 0;
+      uint8_t *drop = NULL;
+      while ((drop = (uint8_t *)xRingbufferReceive(dacRingBuf, &itemSize, 0)) != NULL) {
         vRingbufferReturnItem(dacRingBuf, (void *)drop);
-      } else {
-        size_t bw = 0;
-        i2s_write(I2S_NUM_0, (const void*)zeroStereoBuf, sizeof(zeroStereoBuf), &bw, pdMS_TO_TICKS(20));
       }
+      __atomic_store_n(&dacQueuedPackets, 0, __ATOMIC_RELAXED);
+      size_t bw = 0;
+      i2s_write(I2S_NUM_0, (const void*)zeroStereoBuf, sizeof(zeroStereoBuf), &bw, pdMS_TO_TICKS(20));
       continue;
     }
 
-    // Pre-buffer ~64ms (เหลือพื้นที่ว่าง <= 16384 - 2048) ก่อนเริ่มปล่อยเสียงเข้า DMA ป้องกันเสียงสะดุด/ปุดๆ จาก Wi-Fi Jitter
+    // Pre-buffer 3 แพ็กเก็ต (~120ms) เฉพาะตอนเริ่มกดคีย์หรือหลังเงียบยาว ป้องกันเสียงสะอึกจาก Wi-Fi/4G Jitter
     if (txPrebuffering) {
-      size_t freeSz = xRingbufferGetCurFreeSize(dacRingBuf);
-      if (freeSz > (16384 - 2048)) {
+      int32_t queued = __atomic_load_n(&dacQueuedPackets, __ATOMIC_RELAXED);
+      if (queued < 3) {
         size_t bw = 0;
         i2s_write(I2S_NUM_0, (const void*)zeroStereoBuf, sizeof(zeroStereoBuf), &bw, pdMS_TO_TICKS(20));
         continue;
       }
       txPrebuffering = false;
+      underrunCount = 0;
     }
 
-    uint8_t *item = (uint8_t *)xRingbufferReceive(dacRingBuf, &itemSize, pdMS_TO_TICKS(16));
+    // Auto Catch-Up (Single-Consumer Safe): หากพูดต่อเนื่องยาวจนคิวสะสม > 10 แพ็กเก็ต (~400ms) ให้ตัดส่วนเกินเหลือ 4 แพ็กเก็ต (~160ms)
+    while (__atomic_load_n(&dacQueuedPackets, __ATOMIC_RELAXED) > 10) {
+      size_t dropSize = 0;
+      void *dropItem = xRingbufferReceive(dacRingBuf, &dropSize, 0);
+      if (dropItem == NULL) {
+        __atomic_store_n(&dacQueuedPackets, 0, __ATOMIC_RELAXED);
+        break;
+      }
+      vRingbufferReturnItem(dacRingBuf, dropItem);
+      int32_t rem = __atomic_sub_fetch(&dacQueuedPackets, 1, __ATOMIC_RELAXED);
+      if (rem <= 4) break;
+    }
+
+    uint8_t *item = (uint8_t *)xRingbufferReceive(dacRingBuf, &itemSize, pdMS_TO_TICKS(48));
     if (item == NULL || itemSize == 0) {
-      if (item != NULL) vRingbufferReturnItem(dacRingBuf, (void *)item);
-      txPrebuffering = true;
+      if (item != NULL) {
+        vRingbufferReturnItem(dacRingBuf, (void *)item);
+        int32_t rem = __atomic_sub_fetch(&dacQueuedPackets, 1, __ATOMIC_RELAXED);
+        if (rem < 0) __atomic_store_n(&dacQueuedPackets, 0, __ATOMIC_RELAXED);
+      }
+      underrunCount++;
+      // ไม่ต้องรีเซ็ตเป็น Pre-buffer ทันทีเมื่อแพ็กเก็ตมาช้าแค่ 1-2 รอบ เพื่อไม่ให้เกิดช่องว่างเงียบ 100ms ซ้ำซ้อน
+      if (underrunCount >= 4) {
+        txPrebuffering = true;
+      }
       size_t bw = 0;
       i2s_write(I2S_NUM_0, (const void*)zeroStereoBuf, sizeof(zeroStereoBuf), &bw, pdMS_TO_TICKS(20));
       continue;
+    }
+    underrunCount = 0;
+    {
+      int32_t rem = __atomic_sub_fetch(&dacQueuedPackets, 1, __ATOMIC_RELAXED);
+      if (rem < 0) __atomic_store_n(&dacQueuedPackets, 0, __ATOMIC_RELAXED);
     }
 
     static int16_t decodedBuf[2048];
@@ -1606,7 +1629,7 @@ void AudioVoxTask(void *pvParameters) {
       if (rxStreamIdx >= 768) {
         size_t encLen = encodeAdpcm8kPacket(rxStreamBuf, 768, rxEncodedBuf);
         for (auto& c : ws.getClients()) {
-          if (c.status() == WS_CONNECTED && (c.canSend() || c.queueLen() < 4)) {
+          if (c.status() == WS_CONNECTED && (c.canSend() || c.queueLen() < 12)) {
             c.binary(rxEncodedBuf, encLen);
           }
         }
@@ -1854,34 +1877,10 @@ void onWebSocketEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
           bool isAdpcm = isAdpcmPacket(txData, txLen);
           bool isMulaw = isMulawPacket(txData, txLen);
 
-          // ส่งเข้า RingBuffer แบบ Non-blocking พร้อมระบบ Auto Catch-Up (DAC ต้องการ PCM 16-bit):
-          if (dacRingBuf) {
-            const uint8_t *dacPtr = txData;
-            size_t dacLen = txLen;
-            static int16_t txPcmDecBuf[1024];
-            if (isAdpcm8k) {
-              int decSamples = decodeAdpcm8kPacket(txData, txLen, txPcmDecBuf, 1024);
-              dacPtr = (decSamples > 0) ? (const uint8_t *)txPcmDecBuf : txData;
-              dacLen = (decSamples > 0) ? (size_t)decSamples * 2 : 0;
-            } else if (isAdpcm) {
-              int decSamples = decodeAdpcmPacket(txData, txLen, txPcmDecBuf, 1024);
-              dacPtr = (decSamples > 0) ? (const uint8_t *)txPcmDecBuf : txData;
-              dacLen = (decSamples > 0) ? (size_t)decSamples * 2 : 0;
-            } else if (isMulaw) {
-              int decSamples = decodeMulawPacket(txData, txLen, txPcmDecBuf, 1024);
-              dacPtr = (decSamples > 0) ? (const uint8_t *)txPcmDecBuf : txData;
-              dacLen = (decSamples > 0) ? (size_t)decSamples * 2 : 0;
-            }
-            if (dacLen > 0) {
-              if (xRingbufferGetCurFreeSize(dacRingBuf) < 4096) {
-                size_t dropSize = 0;
-                void *dropItem = NULL;
-                while (xRingbufferGetCurFreeSize(dacRingBuf) < 10240 &&
-                       (dropItem = xRingbufferReceive(dacRingBuf, &dropSize, 0)) != NULL) {
-                  vRingbufferReturnItem(dacRingBuf, dropItem);
-                }
-              }
-              xRingbufferSend(dacRingBuf, dacPtr, dacLen, 0);
+          // ส่งแพ็กเก็ตเสียงที่บีบอัดแล้วเข้า RingBuffer โดยตรง (16KB เก็บได้ ~3.8 วินาที และถอดรหัสบน Core 1 เท่านั้น)
+          if (dacRingBuf && txLen > 0) {
+            if (xRingbufferSend(dacRingBuf, txData, txLen, 0) == pdTRUE) {
+              __atomic_add_fetch(&dacQueuedPackets, 1, __ATOMIC_RELAXED);
             }
           }
 
@@ -1897,7 +1896,7 @@ void onWebSocketEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
             }
           }
           for (auto& c : ws.getClients()) {
-            if (c.status() == WS_CONNECTED && c.id() != client->id() && (c.canSend() || c.queueLen() < 4)) {
+            if (c.status() == WS_CONNECTED && c.id() != client->id() && (c.canSend() || c.queueLen() < 12)) {
               c.binary(relayPtr, relayLen);
             }
           }

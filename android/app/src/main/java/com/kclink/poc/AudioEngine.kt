@@ -30,8 +30,8 @@ class AudioEngine(private val context: Context? = null) {
         private const val CHUNK_SIZE = 1280 // 640 samples = 40ms per packet (VoIP framing, 25 pkts/sec)
 
         // Jitter buffer settings (Low-Latency Auto Catch-Up)
-        private const val PREBUFFER_CHUNKS = 3 // ~144ms prebuffer (3 chunks of 48ms) for smooth jitter absorption without flutter
-        private const val MAX_QUEUE_CHUNKS = 8 // ~384ms ceiling; auto-trims to 3 chunks (~144ms) on Wi-Fi burst to prevent delay buildup
+        private const val PREBUFFER_CHUNKS = 3 // ~120-144ms prebuffer for smooth 4G/Wi-Fi jitter absorption
+        private const val MAX_QUEUE_CHUNKS = 14 // ~560ms ceiling; absorbs 4G TCP bursts without dropping speech
     }
 
     private fun isMulawPacket(data: ByteArray): Boolean {
@@ -827,7 +827,7 @@ class AudioEngine(private val context: Context? = null) {
         // Auto Catch-Up: If a Wi-Fi TCP retransmit burst fills the queue >= MAX_QUEUE_CHUNKS (~384ms),
         // trim oldest packets down to 3 chunks (~144ms) and apply a micro fade-in so audio snaps back to real-time smoothly
         if (audioQueue.size >= MAX_QUEUE_CHUNKS) {
-            while (audioQueue.size > 3) {
+            while (audioQueue.size > 5) {
                 audioQueue.poll()
             }
             needsCatchUpFade = true
@@ -933,12 +933,12 @@ class AudioEngine(private val context: Context? = null) {
 
         // 2. Smooth TX Noise Gate (suppresses ambient noise during pauses without choppy clipping)
         val rms = Math.sqrt(sumSq / sampleCount)
-        if (rms >= 260.0) {
-            txGateHoldChunks = 6 // ~240ms holdover tail
+        if (rms >= 140.0) {
+            txGateHoldChunks = 8 // ~320ms holdover tail so soft syllables never clip
         } else if (txGateHoldChunks > 0) {
             txGateHoldChunks--
         }
-        val targetGate = if (txGateHoldChunks > 0) 1.0f else 0.08f
+        val targetGate = if (txGateHoldChunks > 0) 1.0f else 0.20f
         val startGate = txGateGain
         val endGate = startGate + (targetGate - startGate) * (if (targetGate > startGate) 0.45f else 0.20f)
         txGateGain = endGate

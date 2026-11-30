@@ -1,15 +1,14 @@
 {
-  "version": "1.3",
-  "versionCode": 4,
+  "version": "1.4",
+  "versionCode": 5,
   "updated": "2026-11-30",
   "files": {
     "android": "KCLINK_RSC1.apk",
     "tc7g": "KCLINK_TC7G.apk"
   },
   "notes": [
-    "Centralized Google Drive Voice Log (Menu 12) with 4KB/s .k8 compression",
-    "Live PTT TOT countdown timer while transmitting",
-    "Initial mic/speaker mute status sync across Web, Android, and TC-7G",
-    "Clean online station list UI"
+    "Add TX Soft-Knee Compressor/Limiter (loud & clear at 250-300% without clipping)",
+    "Natural radio mic ambience between words/pauses",
+    "Expand Android TX queue to 640ms for smoother 4G/5G transmission"
   ]
 }

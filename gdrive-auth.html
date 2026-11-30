@@ -81,6 +81,13 @@
     <p>สำหรับกล่องลิงก์ <b>KCLINK RSC-1</b><br>เลือกบัญชี Google และโฟลเดอร์ที่ต้องการเก็บไฟล์เสียงบันทึก (ข้อมูลอยู่ใน Drive ของคุณเอง 100%)</p>
 
     <button id="btn-step1" class="btn btn-primary" onclick="startFolderPicker()">1. เข้าสู่ระบบ Google และเลือกโฟลเดอร์</button>
+    <div id="create-folder-box" style="display:none; margin-bottom:10px; background:rgba(15,23,42,0.9); border:1px solid rgba(56,189,248,0.3); border-radius:10px; padding:10px;">
+      <div style="font-size:12px; font-weight:700; color:#7dd3fc; margin-bottom:6px;">➕ หรือสร้างโฟลเดอร์ใหม่ใน Google Drive</div>
+      <div style="display:flex; gap:6px;">
+        <input id="inp-new-folder" type="text" value="KCLINK_RSC1_VoiceLog" placeholder="ชื่อโฟลเดอร์ใหม่..." style="flex:1; padding:8px 10px; border-radius:8px; border:1px solid #334155; background:#020617; color:#e2e8f0; font-size:13px;">
+        <button type="button" onclick="createNewFolder()" style="padding:8px 12px; border:none; border-radius:8px; background:#0284c7; color:#fff; font-weight:700; font-size:12.5px; cursor:pointer;">สร้าง &amp; เลือก</button>
+      </div>
+    </div>
     <button id="btn-step2" class="btn btn-success" onclick="authorizeOfflineAccess()" style="display:none;">2. ยืนยันสิทธิ์ให้กล่อง RSC-1 อัปโหลดอัตโนมัติ</button>
 
     <div id="status" class="status">กำลังโหลด Google API...</div>
@@ -94,6 +101,7 @@
     let pickerLoaded = false;
     let selectedFolderId = "";
     let selectedFolderName = "";
+    let lastAccessToken = "";
     let tokenClient = null;
     let codeClient = null;
 
@@ -117,6 +125,8 @@
                 setStatus(`<span class="err">ล็อกอินไม่สำเร็จ: ${resp.error}</span>`);
                 return;
               }
+              lastAccessToken = resp.access_token;
+              document.getElementById("create-folder-box").style.display = "block";
               openFolderPicker(resp.access_token);
             }
           });
@@ -168,11 +178,53 @@
               `กดปุ่มสีเขียว <b>2. ยืนยันสิทธิ์ให้กล่อง RSC-1 อัปโหลดอัตโนมัติ</b>`
             );
           } else if (data.action === google.picker.Action.CANCEL) {
-            setStatus("ยกเลิกการเลือกโฟลเดอร์ — กดปุ่ม 1 เพื่อเลือกใหม่");
+            setStatus("ยกเลิกการเลือก — สามารถพิมพ์ชื่อเพื่อ <b>สร้างโฟลเดอร์ใหม่</b> ด้านบน หรือกดปุ่ม 1 เพื่อเลือกใหม่");
           }
         })
         .build();
       picker.setVisible(true);
+    }
+
+    async function createNewFolder() {
+      if (!lastAccessToken) {
+        setStatus("กรุณากดปุ่ม 1 เพื่อเข้าสู่ระบบ Google ก่อน");
+        return;
+      }
+      const nameInp = document.getElementById("inp-new-folder");
+      const folderName = (nameInp ? nameInp.value : "").trim();
+      if (!folderName) {
+        setStatus(`<span class="err">กรุณากรอกชื่อโฟลเดอร์ใหม่</span>`);
+        return;
+      }
+      setStatus(`กำลังสร้างโฟลเดอร์ <b>${escapeHtml(folderName)}</b> ใน Google Drive...`);
+      try {
+        const res = await fetch("https://www.googleapis.com/drive/v3/files", {
+          method: "POST",
+          headers: {
+            "Authorization": "Bearer " + lastAccessToken,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            name: folderName,
+            mimeType: "application/vnd.google-apps.folder"
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.id) {
+          setStatus(`<span class="err">สร้างโฟลเดอร์ไม่สำเร็จ: ${escapeHtml(data.error?.message || res.status)}</span>`);
+          return;
+        }
+        selectedFolderId = data.id;
+        selectedFolderName = data.name || folderName;
+        document.getElementById("btn-step2").style.display = "block";
+        setStatus(
+          `<span class="ok">✅ สร้างและเลือกโฟลเดอร์ใหม่แล้ว: ${escapeHtml(selectedFolderName)}</span><br>` +
+          `<small style="color:#94a3b8;">ID: ${escapeHtml(selectedFolderId)}</small><br><br>` +
+          `กดปุ่มสีเขียว <b>2. ยืนยันสิทธิ์ให้กล่อง RSC-1 อัปโหลดอัตโนมัติ</b>`
+        );
+      } catch (e) {
+        setStatus(`<span class="err">สร้างโฟลเดอร์ไม่สำเร็จ: ${escapeHtml(e.message)}</span>`);
+      }
     }
 
     function authorizeOfflineAccess() {

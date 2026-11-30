@@ -1,0 +1,14 @@
+{
+  "version": "1.2",
+  "versionCode": 3,
+  "updated": "2026-11-30",
+  "files": {
+    "android": "KCLINK_RSC1.apk",
+    "tc7g": "KCLINK_TC7G.apk"
+  },
+  "notes": [
+    "Fix long-TX jitter buffer & 4G relay packet queue",
+    "Show red mic/speaker mute icons for other online stations",
+    "Per-device 3-band EQ & higher RX speaker gain options"
+  ]
+}

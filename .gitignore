@@ -1,24 +1,7 @@
-# Gradle & Android build artifacts
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
-*.iml
-.idea/
-.gradle/
-build/
-
-# Keystores & secrets (DO NOT COMMIT)
-*.jks
-*.keystore
-
-# PlatformIO / Firmware build artifacts
-firmware/.pio/
-.pio/
-
-# Backups & OS / Editor files
-*.bak_*
-__pycache__/
-*.pyc
-.DS_Store
-Thumbs.db
+# Track ONLY release APKs and version metadata on GitHub (keep all source files local only)
+*
+!.gitignore
+!.gitattributes
+!KCLINK_RSC1.apk
+!KCLINK_TC7G.apk
+!version.json

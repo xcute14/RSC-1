@@ -1,14 +1,15 @@
 {
-  "version": "1.2",
-  "versionCode": 3,
+  "version": "1.3",
+  "versionCode": 4,
   "updated": "2026-11-30",
   "files": {
     "android": "KCLINK_RSC1.apk",
     "tc7g": "KCLINK_TC7G.apk"
   },
   "notes": [
-    "Fix long-TX jitter buffer & 4G relay packet queue",
-    "Show red mic/speaker mute icons for other online stations",
-    "Per-device 3-band EQ & higher RX speaker gain options"
+    "Centralized Google Drive Voice Log (Menu 12) with 4KB/s .k8 compression",
+    "Live PTT TOT countdown timer while transmitting",
+    "Initial mic/speaker mute status sync across Web, Android, and TC-7G",
+    "Clean online station list UI"
   ]
 }

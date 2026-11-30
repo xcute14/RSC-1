@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KCLINK RSC-1 — เชื่อมต่อ Google Drive</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0b1120;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 16px;
+      box-sizing: border-box;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: #111827;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 18px;
+      color: #38bdf8;
+    }
+    p {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: #94a3b8;
+      line-height: 1.5;
+    }
+    .btn {
+      width: 100%;
+      padding: 12px 14px;
+      border: none;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-bottom: 10px;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #fff;
+    }
+    .btn-success {
+      background: linear-gradient(135deg, #059669, #10b981);
+      color: #fff;
+    }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .status {
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: #cbd5e1;
+      word-break: break-word;
+    }
+    .ok { color: #34d399; font-weight: 700; }
+    .err { color: #f87171; font-weight: 700; }
+  </style>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://apis.google.com/js/api.js" async defer></script>
+</head>
+<body>
+  <div class="card">
+    <h1>☁️ เชื่อมต่อ Google Drive</h1>
+    <p>สำหรับกล่องลิงก์ <b>KCLINK RSC-1</b><br>เลือกบัญชี Google และโฟลเดอร์ที่ต้องการเก็บไฟล์เสียงบันทึก (ข้อมูลอยู่ใน Drive ของคุณเอง 100%)</p>
+
+    <button id="btn-step1" class="btn btn-primary" onclick="startFolderPicker()">1. เข้าสู่ระบบ Google และเลือกโฟลเดอร์</button>
+    <button id="btn-step2" class="btn btn-success" onclick="authorizeOfflineAccess()" style="display:none;">2. ยืนยันสิทธิ์ให้กล่อง RSC-1 อัปโหลดอัตโนมัติ</button>
+
+    <div id="status" class="status">กำลังโหลด Google API...</div>
+  </div>
+
+  <script>
+    const CLIENT_ID = "855727429341-ajcgshkha6cipbm06ushh9jkt8o4tvfu.apps.googleusercontent.com";
+    const API_KEY = "AIzaSyAZWC7ehjGcflwpEKq91VusBpXam04Jlnk";
+    const SCOPE = "https://www.googleapis.com/auth/drive.file";
+
+    let pickerLoaded = false;
+    let selectedFolderId = "";
+    let selectedFolderName = "";
+    let tokenClient = null;
+    let codeClient = null;
+
+    function setStatus(html) {
+      document.getElementById("status").innerHTML = html;
+    }
+
+    window.addEventListener("load", () => {
+      const checkReady = setInterval(() => {
+        if (window.google && google.accounts && google.accounts.oauth2 && window.gapi) {
+          clearInterval(checkReady);
+          gapi.load("picker", () => {
+            pickerLoaded = true;
+            setStatus("พร้อมใช้งาน — กดปุ่ม <b>1. เข้าสู่ระบบ Google และเลือกโฟลเดอร์</b> ด้านบน");
+          });
+          tokenClient = google.accounts.oauth2.initTokenClient({
+            client_id: CLIENT_ID,
+            scope: SCOPE,
+            callback: (resp) => {
+              if (resp.error) {
+                setStatus(`<span class="err">ล็อกอินไม่สำเร็จ: ${resp.error}</span>`);
+                return;
+              }
+              openFolderPicker(resp.access_token);
+            }
+          });
+          codeClient = google.accounts.oauth2.initCodeClient({
+            client_id: CLIENT_ID,
+            scope: SCOPE,
+            ux_mode: "popup",
+            callback: (resp) => {
+              if (resp.error || !resp.code) {
+                setStatus(`<span class="err">ขอสิทธิ์อัปโหลดไม่สำเร็จ: ${resp.error || "no code"}</span>`);
+                return;
+              }
+              sendResultToOpener(resp.code, selectedFolderId, selectedFolderName);
+            }
+          });
+        }
+      }, 250);
+    });
+
+    function startFolderPicker() {
+      if (!tokenClient || !pickerLoaded) {
+        setStatus("กำลังโหลด Google API กรุณารอสักครู่...");
+        return;
+      }
+      setStatus("กำลังเปิดหน้าต่างเข้าสู่ระบบ Google...");
+      tokenClient.requestAccessToken({ prompt: "select_account" });
+    }
+
+    function openFolderPicker(accessToken) {
+      const docsView = new google.picker.DocsView(google.picker.ViewId.FOLDERS)
+        .setIncludeFolders(true)
+        .setSelectFolderEnabled(true)
+        .setMimeTypes("application/vnd.google-apps.folder");
+
+      const picker = new google.picker.PickerBuilder()
+        .setTitle("เลือกโฟลเดอร์สำหรับเก็บไฟล์เสียง KCLINK RSC-1")
+        .addView(docsView)
+        .setOAuthToken(accessToken)
+        .setDeveloperKey(API_KEY)
+        .setCallback((data) => {
+          if (data.action === google.picker.Action.PICKED) {
+            const doc = data.docs[0];
+            selectedFolderId = doc.id;
+            selectedFolderName = doc.name || "Google Drive Folder";
+            document.getElementById("btn-step2").style.display = "block";
+            setStatus(
+              `<span class="ok">เลือกโฟลเดอร์แล้ว: ${escapeHtml(selectedFolderName)}</span><br>` +
+              `<small style="color:#94a3b8;">ID: ${escapeHtml(selectedFolderId)}</small><br><br>` +
+              `กดปุ่มสีเขียว <b>2. ยืนยันสิทธิ์ให้กล่อง RSC-1 อัปโหลดอัตโนมัติ</b>`
+            );
+          } else if (data.action === google.picker.Action.CANCEL) {
+            setStatus("ยกเลิกการเลือกโฟลเดอร์ — กดปุ่ม 1 เพื่อเลือกใหม่");
+          }
+        })
+        .build();
+      picker.setVisible(true);
+    }
+
+    function authorizeOfflineAccess() {
+      if (!codeClient || !selectedFolderId) return;
+      setStatus("กำลังยืนยันสิทธิ์อัปโหลดแบบต่อเนื่อง...");
+      codeClient.requestCode();
+    }
+
+    function sendResultToOpener(code, folderId, folderName) {
+      const payload = {
+        type: "KCLINK_GDRIVE_AUTH",
+        code: code,
+        folderId: folderId,
+        folderName: folderName
+      };
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage(payload, "*");
+        setStatus(
+          `<span class="ok">✅ ส่งข้อมูลไปยังกล่อง KCLINK RSC-1 สำเร็จแล้ว!</span><br>` +
+          `โฟลเดอร์: <b>${escapeHtml(folderName)}</b><br>` +
+          `หน้าต่างนี้จะปิดอัตโนมัติ...`
+        );
+        setTimeout(() => window.close(), 1800);
+      } else {
+        setStatus(
+          `<span class="ok">✅ ยืนยันสิทธิ์สำเร็จ!</span><br>` +
+          `คัดลอกข้อมูลนี้กลับไปวางในหน้าตั้งค่า (กรณีหน้าต่างแม่ถูกปิด):<br>` +
+          `<textarea readonly style="width:100%;height:70px;margin-top:6px;background:#020617;color:#7dd3fc;border:1px solid #334155;border-radius:6px;padding:6px;font-size:11px;">${escapeHtml(JSON.stringify(payload))}</textarea>`
+        );
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+  </script>
+</body>
+</html>

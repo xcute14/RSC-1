@@ -1,14 +1,15 @@
 {
-  "version": "1.4",
-  "versionCode": 5,
-  "updated": "2026-11-30",
+  "version": "1.5",
+  "versionCode": 6,
+  "updated": "2026-12-03",
   "files": {
     "android": "KCLINK_RSC1.apk",
     "tc7g": "KCLINK_TC7G.apk"
   },
   "notes": [
-    "Add TX Soft-Knee Compressor/Limiter (loud & clear at 250-300% without clipping)",
-    "Natural radio mic ambience between words/pauses",
-    "Expand Android TX queue to 640ms for smoother 4G/5G transmission"
+    "Fix Menu 7 3-Band EQ persistence with scroll-safe sliders & Android SharedPreferences",
+    "Swap Menu 6 RX/TX order and unify RX (green) / TX (blue) colors across Menu 6 & 7",
+    "Add RSC-1 network quality badge (green/yellow/red) and gray offline LCD on TC-7G",
+    "Show mic/speaker mute icons in TC-7G Online Station list"
   ]
 }

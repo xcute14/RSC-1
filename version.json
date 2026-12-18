@@ -1,10 +1,12 @@
 {
   "version": "1.5",
   "versionCode": 6,
-  "updated": "2026-12-03",
+  "fw_version": "2.0",
+  "updated": "2026-12-10",
   "files": {
     "android": "KCLINK_RSC1.apk",
-    "tc7g": "KCLINK_TC7G.apk"
+    "tc7g": "KCLINK_TC7G.apk",
+    "firmware": "KCLINK_RSC1_FW.bin"
   },
   "notes": [
     "Fix Menu 7 3-Band EQ persistence with scroll-safe sliders & Android SharedPreferences",

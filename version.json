@@ -1,17 +1,16 @@
 {
-  "version": "1.5",
-  "versionCode": 6,
+  "version": "1.7",
+  "versionCode": 8,
   "fw_version": "2.0",
-  "updated": "2026-12-10",
+  "updated": "2026-12-18",
   "files": {
     "android": "KCLINK_RSC1.apk",
     "tc7g": "KCLINK_TC7G.apk",
     "firmware": "KCLINK_RSC1_FW.bin"
   },
   "notes": [
-    "Fix Menu 7 3-Band EQ persistence with scroll-safe sliders & Android SharedPreferences",
-    "Swap Menu 6 RX/TX order and unify RX (green) / TX (blue) colors across Menu 6 & 7",
-    "Add RSC-1 network quality badge (green/yellow/red) and gray offline LCD on TC-7G",
-    "Show mic/speaker mute icons in TC-7G Online Station list"
+    "Fix Android RX audio stutter across all devices (standard AudioTrack + larger buffer)",
+    "Disable Android Auto Backup and set default fallback callsign to Callsign",
+    "Add User Name (Callsign) editor menu in TC-7G / SPTT68 / N60"
   ]
 }
